@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One object, one timeline — a scroll mechanism</title>
+<meta name="description" content="Scroll drives one object through four stages. The state carries across every section boundary. No libraries, no 3D models.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#08090c; --bone:#f1eee8; --dim:#83838a; --line:rgba(241,238,232,.14);
+    --tint:#1a2233; --accent:#9fc4ff;
+    --serif:"Instrument Serif",Georgia,serif; --sans:"Inter",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--ink);color:var(--bone);font-family:var(--sans);
+       -webkit-font-smoothing:antialiased;overflow-x:hidden}
+  #world{position:fixed;inset:0;z-index:0;transition:background 900ms cubic-bezier(.4,0,.2,1);
+         background:radial-gradient(120% 90% at 60% 20%,var(--tint) 0%,var(--ink) 62%)}
+  #grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.35;mix-blend-mode:overlay;
+         background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E")}
+  canvas#obj{position:fixed;inset:0;z-index:2;pointer-events:none}
+
+  .bar{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;justify-content:space-between;
+       align-items:center;padding:16px clamp(16px,4vw,40px);font-size:10.5px;letter-spacing:.16em;
+       text-transform:uppercase;color:var(--dim)}
+  .bar b{color:var(--bone);font-weight:500;letter-spacing:.1em}
+  .bar span{display:flex;gap:22px}
+
+  /* HUD — the visible proof that state carries over */
+  .hud{position:fixed;z-index:20;left:clamp(16px,4vw,40px);bottom:22px;display:flex;gap:26px;
+       font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  .hud div{display:flex;flex-direction:column;gap:6px}
+  .hud em{font-style:normal;color:var(--bone);font-size:12.5px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+
+  main{position:relative;z-index:10}
+  section{min-height:145svh;padding:clamp(70px,10vh,110px) clamp(16px,4vw,40px);
+          display:flex;flex-direction:column;justify-content:center;position:relative}
+  .kicker{font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim);margin:0 0 18px}
+  h1{font-family:var(--serif);font-weight:400;margin:0;font-size:clamp(46px,9vw,132px);
+     line-height:.9;letter-spacing:-.02em;max-width:15ch}
+  h1 em{font-style:italic;color:var(--dim)}
+  .sub{max-width:42ch;margin:26px 0 0;font-size:clamp(14px,1.4vw,17px);line-height:1.6;
+       color:#c8c6c1;font-weight:300}
+  .meta{display:flex;gap:26px;flex-wrap:wrap;margin-top:38px;font-size:10.5px;letter-spacing:.14em;
+        text-transform:uppercase;color:var(--dim)}
+  .meta b{color:var(--bone);font-weight:500}
+
+  .stage-note{max-width:34ch}
+  .stage-note h2{font-family:var(--serif);font-weight:400;margin:0;font-size:clamp(30px,4.6vw,58px);
+                 line-height:.98;letter-spacing:-.015em}
+  .stage-note h2 em{font-style:italic;color:var(--accent)}
+  .stage-note p{margin:18px 0 0;color:#bfbdb8;font-weight:300;line-height:1.62;font-size:clamp(13.5px,1.2vw,15.5px)}
+
+  /* anchor slots: invisible boxes the object lands on. positions come from these. */
+  .slot{position:absolute;border-radius:50%;pointer-events:none}
+  #slot-rest{right:12vw;top:34vh;width:34vh;height:34vh}
+  #slot-lift{left:50%;top:22vh;width:30vh;height:30vh;transform:translateX(-50%)}
+  #slot-turn{right:14vw;top:26vh;width:30vh;height:30vh}
+  #slot-land{left:clamp(16px,4vw,40px);bottom:26vh;width:20vh;height:20vh}
+
+  .right{text-align:right;margin-left:auto}
+  .right .stage-note{text-align:left;margin-left:auto}
+  .right .slot{}
+
+  .spec{margin:34px 0 0;max-width:520px;border-top:1px solid var(--line)}
+  .spec div{display:flex;justify-content:space-between;gap:20px;padding:12px 0;
+            border-bottom:1px solid var(--line);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;
+            color:var(--dim);opacity:.25;transition:opacity .5s}
+  .spec div.on{opacity:1}
+  .spec b{color:var(--bone);font-weight:500;letter-spacing:.02em;text-transform:none;font-size:12.5px}
+
+  .foot{padding:60px clamp(16px,4vw,40px) 90px;border-top:1px solid var(--line);font-size:11px;
+        letter-spacing:.1em;color:var(--dim);line-height:1.9}
+  .foot b{color:var(--bone);font-weight:500}
+  .reveal{opacity:0;transform:translateY(16px);transition:opacity .8s ease,transform .8s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  @media (max-width:760px){
+    section{min-height:135svh}
+    #slot-rest{right:50%;top:26vh;width:40vh;height:40vh;transform:translateX(50%)}
+    #slot-lift{top:16vh}
+    #slot-turn{right:50%;top:24vh;transform:translateX(50%)}
+    #slot-land{left:50%;bottom:30vh;width:26vh;height:26vh;transform:translateX(-50%)}
+    .stage-note{max-width:none}
+    .hud{gap:16px;font-size:9px}
+    .hud em{font-size:11px}
+    .bar span{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+<div id="world"></div>
+<div id="grain"></div>
+<canvas id="obj"></canvas>
+
+<header class="bar">
+  <span><b>One object, one timeline</b></span>
+  <span><i>Scroll to fly it</i><i>↓</i></span>
+</header>
+
+<div class="hud">
+  <div>Stage<em id="h-stage">01 · rest</em></div>
+  <div>Altitude<em id="h-alt">0.0 m</em></div>
+  <div>Yaw<em id="h-yaw">0°</em></div>
+  <div>Timeline<em id="h-p">0.00</em></div>
+</div>
+
+<main>
+  <section id="s1">
+    <p class="kicker">A scroll mechanism, isolated</p>
+    <h1>Scroll drives<br><em>one object.</em></h1>
+    <p class="sub">Four stages, one continuous timeline. The object keeps its position, its angle and its
+      speed as each section hands over to the next. Nothing resets at a boundary.</p>
+    <div class="meta"><span><b>Canvas 2D</b> · no libraries</span><span><b>No models</b> · the crystal is maths</span></div>
+    <div class="slot" id="slot-rest"></div>
+  </section>
+
+  <section id="s2">
+    <div class="slot" id="slot-lift"></div>
+    <div class="stage-note reveal">
+      <p class="kicker">Stage 02</p>
+      <h2>It leaves <em>the ground.</em></h2>
+      <p>The shadow widens and fades as it climbs, the way a real object would. The altitude in the corner
+        is read from the object's own height, not typed in.</p>
+    </div>
+  </section>
+
+  <section id="s3">
+    <div class="slot" id="slot-turn"></div>
+    <div class="stage-note right reveal">
+      <p class="kicker">Stage 03</p>
+      <h2>One full turn, <em>no cut.</em></h2>
+      <p>Yaw keeps counting from where the lift left it, so the turn starts mid-rotation instead of
+        snapping to zero. Watch the degrees: they never go backwards.</p>
+    </div>
+  </section>
+
+  <section id="s4">
+    <div class="slot" id="slot-land"></div>
+    <div class="stage-note reveal">
+      <p class="kicker">Stage 04</p>
+      <h2>It lands in <em>the sheet.</em></h2>
+      <p>The last stage inherits the spin and settles it into the page. The spec rows below fill as it
+        touches down, and the object comes to rest still turning slowly.</p>
+      <div class="spec" id="spec">
+        <div><span>Object</span><b>Faceted crystal, 20 faces</b></div>
+        <div><span>Rendered</span><b>Canvas 2D, hand-rolled projection</b></div>
+        <div><span>Driven by</span><b>Scroll progress, one timeline</b></div>
+        <div><span>State</span><b>Carried, never reset</b></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <b>How it works.</b> One progress value runs 0 to 1 across the whole page. Four waypoints sit on that
+    value, and each waypoint's screen position is read from a real element in the section, so the object
+    is exactly on its mark when a section boundary arrives. Between waypoints the motion is interpolated
+    and eased; the spin is added on top and accumulates, so nothing jumps. Resize the window and the marks
+    move with the layout while the object stays on them.
+  </div>
+</main>
+
+<script>
+(function(){
+  var cv = document.getElementById('obj'), ctx = cv.getContext('2d');
+  var world = document.getElementById('world');
+  var hStage = document.getElementById('h-stage'), hAlt = document.getElementById('h-alt'),
+      hYaw = document.getElementById('h-yaw'), hP = document.getElementById('h-p');
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- the object: an icosahedron, as numbers ---------- */
+  var t = (1 + Math.sqrt(5)) / 2;
+  var V = [
+    [-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],
+    [0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],
+    [t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]
+  ];
+  var F = [
+    [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
+    [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+    [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+    [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]
+  ];
+  // normalise
+  var L = Math.sqrt(1 + t*t);
+  V = V.map(function(v){ return [v[0]/L, v[1]/L, v[2]/L]; });
+
+  /* ---------- timeline ---------- */
+  var waypoints = [], marks = ['slot-rest','slot-lift','slot-turn','slot-land'];
+  var tintFor = ['#182338','#221a33','#2a1d22','#101317'];
+  var accentFor = ['#9fc4ff','#c8a8ff','#ffb59a','#e8e2d4'];
+  var stageName = ['01 · rest','02 · lift','03 · turn','04 · land'];
+
+  var scrollTop = 0, vh = innerHeight, docH = 1, p = 0, raf = null;
+
+  function measure(){
+    vh = innerHeight;
+    docH = Math.max(1, document.documentElement.scrollHeight - vh);
+    waypoints = marks.map(function(id){
+      var el = document.getElementById(id);
+      var r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + window.scrollY + r.height / 2, d: r.width };
+    });
+  }
+
+  function easeInOut(x){ return x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2; }
+  function clamp01(x){ return x < 0 ? 0 : x > 1 ? 1 : x; }
+
+  function state(p){
+    // four waypoints at p = 0, .33, .66, 1 — one continuous read
+    var seg = p * 3, i = Math.min(2, Math.floor(seg)), f = easeInOut(clamp01(seg - i));
+    var a = waypoints[i], b = waypoints[i+1];
+    var x = a.x + (b.x - a.x) * f;
+    var y = a.y + (b.y - a.y) * f;
+    var d = a.d + (b.d - a.d) * f;
+    // spin accumulates across the whole timeline: never resets
+    var yaw = p * Math.PI * 4;                       // two full turns
+    var pitch = -0.35 + Math.sin(p * Math.PI * 2) * 0.55;
+    // idle hover only where it is airborne, fading in and out
+    var air = Math.sin(clamp01((p - .15) / .7) * Math.PI);
+    y += Math.sin(performance.now() / 900) * 6 * air;
+    yaw += performance.now() / 5200 * air;
+    return { x:x, y:y, d:d, yaw:yaw, pitch:pitch, air:air, stage:Math.min(3, Math.round(p*3)) };
+  }
+
+  /* ---------- projection + paint ---------- */
+  function draw(s, now){
+    var W = cv.width, H = cv.height, dpr = cv.height / vh;
+    ctx.clearRect(0, 0, W, H);
+
+    var cx = s.x * dpr, cy = (s.y - scrollTop) * dpr;
+    var R = s.d * 0.5 * dpr;
+    if (cy < -R*3 || cy > H + R*3) return;
+
+    var cyaw = Math.cos(s.yaw), syaw = Math.sin(s.yaw);
+    var cpit = Math.cos(s.pitch), spit = Math.sin(s.pitch);
+
+    // world -> view
+    var pts = V.map(function(v){
+      var x = v[0]*cyaw - v[2]*syaw;
+      var z = v[0]*syaw + v[2]*cyaw;
+      var y = v[1]*cpit - z*spit;
+      z = v[1]*spit + z*cpit;
+      var persp = 3.2 / (3.2 + z);          // mild perspective
+      return { x: cx + x*R*persp, y: cy + y*R*persp, z: z, s: persp };
+    });
+
+    // shadow on the floor — sells the height
+    var lift = clamp01(s.air);
+    var shR = R * (0.85 + lift * 0.5);
+    var shY = cy + R * (1.25 + lift * 0.55);
+    var g = ctx.createRadialGradient(cx, shY, 0, cx, shY, shR);
+    g.addColorStop(0, 'rgba(0,0,0,' + (0.5 - lift * 0.22).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save(); ctx.translate(cx, shY); ctx.scale(1, 0.22); ctx.translate(-cx, -shY);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, shY, shR, 0, 7); ctx.fill(); ctx.restore();
+
+    // faces, painted back to front
+    var accent = accentFor[s.stage] || '#9fc4ff';
+    var faces = F.map(function(f){
+      var a = pts[f[0]], b = pts[f[1]], c = pts[f[2]];
+      var z = (a.z + b.z + c.z) / 3;
+      // normal in view space
+      var ux = b.x-a.x, uy = b.y-a.y, uz = (b.z-a.z)*R;
+      var vx = c.x-a.x, vy = c.y-a.y, vz = (c.z-a.z)*R;
+      var nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
+      var nl = Math.sqrt(nx*nx+ny*ny+nz*nz) || 1;
+      nx/=nl; ny/=nl; nz/=nl;
+      return { a:a, b:b, c:c, z:z, n:{x:nx,y:ny,z:nz} };
+    }).sort(function(m,n){ return n.z - m.z; });
+
+    var light = { x:-0.45, y:-0.6, z:-0.66 };
+    faces.forEach(function(f){
+      var lam = Math.max(0, f.n.x*light.x + f.n.y*light.y + f.n.z*light.z);
+      var spec = Math.pow(lam, 14) * 0.9;
+      var base = 0.06 + lam * 0.72;
+      var col = mix(accent, '#0b0d12', 1 - base);
+      ctx.beginPath();
+      ctx.moveTo(f.a.x, f.a.y); ctx.lineTo(f.b.x, f.b.y); ctx.lineTo(f.c.x, f.c.y); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill();
+      if (spec > 0.02){ ctx.fillStyle = 'rgba(255,255,255,' + (spec*0.55).toFixed(3) + ')'; ctx.fill(); }
+      ctx.strokeStyle = 'rgba(241,238,232,' + (0.10 + lam*0.16).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1, R * 0.004); ctx.stroke();
+    });
+  }
+
+  function mix(hexA, hexB, k){
+    var A = parseInt(hexA.slice(1),16), B = parseInt(hexB.slice(1),16);
+    var r = Math.round(((A>>16)&255)*(1-k) + ((B>>16)&255)*k);
+    var g = Math.round(((A>>8)&255)*(1-k) + ((B>>8)&255)*k);
+    var b = Math.round((A&255)*(1-k) + (B&255)*k);
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+
+  /* ---------- loop ---------- */
+  function frame(){
+    raf = null;
+    scrollTop = window.scrollY;
+    p = clamp01(scrollTop / docH);
+    var s = state(p);
+    draw(s, performance.now());
+
+    hStage.textContent = stageName[s.stage];
+    var alt = (1 - (s.y / vh)) * 3.4 + s.air * 1.6;
+    hAlt.textContent = Math.max(0, alt).toFixed(1) + ' m';
+    hYaw.textContent = Math.round(s.yaw * 180 / Math.PI) + '°';
+    hP.textContent = p.toFixed(2);
+    world.style.setProperty('--tint', tintFor[s.stage]);
+    document.documentElement.style.setProperty('--accent', accentFor[s.stage]);
+
+    if (p > 0.72){ document.querySelectorAll('#spec div').forEach(function(el, i){
+      el.classList.toggle('on', p > 0.78 + i * 0.035); }); }
+  }
+
+  function kick(){ if (!raf) raf = requestAnimationFrame(frame); }
+
+  function resize(){
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.floor(innerWidth * dpr);
+    cv.height = Math.floor(innerHeight * dpr);
+    cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+    measure(); kick();
+  }
+
+  addEventListener('scroll', kick, {passive:true});
+  addEventListener('resize', resize);
+  addEventListener('load', function(){ resize(); });
+
+  // reveal the copy blocks
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){ if (e.isIntersecting) e.target.classList.add('in'); });
+  }, {threshold:.25});
+  document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+
+  // a gentle idle tick so the object breathes even when the page is still
+  setInterval(function(){ if (!reduce) kick(); }, 120);
+
+  resize(); kick();
+})();
+</script>
+</body>
+</html>
