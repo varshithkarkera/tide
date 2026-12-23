@@ -37,7 +37,7 @@
   .hud em{font-style:normal;color:var(--bone);font-size:12.5px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
 
   main{position:relative;z-index:10}
-  section{min-height:145svh;padding:clamp(70px,10vh,110px) clamp(16px,4vw,40px);
+  section{min-height:145svh;padding:clamp(70px,10vh,110px) clamp(16px,4vw,40px) clamp(120px,16vh,150px);
           display:flex;flex-direction:column;justify-content:center;position:relative}
   .kicker{font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim);margin:0 0 18px}
   h1{font-family:var(--serif);font-weight:400;margin:0;font-size:clamp(46px,9vw,132px);
@@ -63,7 +63,7 @@
   #slot-land{left:clamp(16px,4vw,40px);bottom:26vh;width:20vh;height:20vh}
 
   .right{text-align:right;margin-left:auto}
-  .right .stage-note{text-align:left;margin-left:auto}
+  .right .stage-note{text-align:left;margin-left:auto;max-width:min(560px,44vw)}
   .right .slot{}
 
   .spec{margin:34px 0 0;max-width:520px;border-top:1px solid var(--line)}
@@ -86,7 +86,7 @@
     #slot-turn{right:50%;top:16vh;transform:translateX(50%)}
     #slot-land{left:auto;right:5vw;bottom:20vh;width:21vh;height:21vh;transform:none}
     #s1{padding-top:44vh}
-    .stage-note{max-width:none}
+    .stage-note,.right .stage-note{max-width:none}
     .hud{gap:16px;font-size:9px}
     .hud em{font-size:11px}
     .bar span{display:none}
